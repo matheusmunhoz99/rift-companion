@@ -153,6 +153,8 @@ export interface AppBridge {
   openBuildsFolder(): Promise<void>;
   /** Versão da Store: abre Configurações > Aplicativos > Inicialização do Windows. */
   openStartupSettings?(): Promise<void>;
+  /** Estado da inicialização com o Windows (pacote: StartupTask). Ausente no celular. */
+  startupState?(): Promise<string>;
   /** Versão da Store: abre a página de avaliação na Microsoft Store. */
   openStoreReview?(): Promise<void>;
   /** Envia um erro ao servidor (anônimo), respeitando a preferência da pessoa. */

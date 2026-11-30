@@ -23,6 +23,7 @@ import { RIFT_API_URL, apiPost, registerRiotHandlers } from './riot/ipc';
 import { TelegramNotifications } from './notify/telegram';
 import { ErrorReporter } from './report';
 import { MatchWindow } from './match-window';
+import { setStartupTask } from './startup-task';
 import { WindowStateKeeper, clampToArea, fitsSomeDisplay, loadWindowState } from './window-state';
 import { Settings, type Preferences } from './settings';
 import { createTray, invisibleSummary, type AppTray } from './tray';
@@ -650,7 +651,12 @@ void acquireInstance().then((acquired) => {
       if (demo) return JSON.parse(readFileSync(demo, 'utf8'));
       return friendsRanking.get(force === true);
     });
-    applyStartWithWindows(prefs.getPreferences().startWithWindows);
+    // Confere a inicialização com o Windows um pouco depois de abrir (não pesa no começo).
+    // No pacote, só quando está ligada: desligada já é o padrão da StartupTask.
+    setTimeout(() => {
+      const enabled = prefs.getPreferences().startWithWindows;
+      if (enabled || !isStoreInstall()) applyStartWithWindows(enabled);
+    }, 15_000);
     // Última sessão de seleção (sem o token do chat), para entender modos novos da Riot.
     connector.setSnapshotDirectory(path.join(app.getPath('userData'), 'debug'));
 
@@ -830,6 +836,7 @@ void acquireInstance().then((acquired) => {
     // Na versão da Store, o "iniciar com o Windows" é a tarefa de inicialização do pacote,
     // ligada e desligada pela pessoa nas configurações do Windows.
     ipcMain.handle('app:open-startup-settings', () => shell.openExternal('ms-settings:startupapps'));
+    ipcMain.handle('app:startup-state', () => startupState);
     ipcMain.handle('app:open-store-review', () =>
       shell.openExternal('ms-windows-store://review/?ProductId=9P28NB8F1VHW'),
     );
@@ -1014,14 +1021,33 @@ function bringToFront(): void {
   }, 600);
 }
 
-/** No .exe portátil, o caminho estável é o do arquivo original, não o da pasta temporária. */
+/** Último estado da inicialização com o Windows (pacote: o da StartupTask). */
+let startupState: string = 'unknown';
+
+/**
+ * Liga ou desliga a abertura junto com o Windows e grava no log o que aconteceu.
+ * - Pacote (Store ou pacote local): StartupTask do manifesto. A entrada "Run" do registro
+ *   não funciona aqui (escrita virtualizada e caminho que muda a cada versão).
+ * - .exe portátil: entrada "Run" com o caminho do arquivo original (não a pasta temporária).
+ */
 function applyStartWithWindows(enabled: boolean): void {
-  // No pacote da Store a entrada no registro não vale: a inicialização é do Windows.
-  if (!app.isPackaged || isStoreInstall()) return;
-  app.setLoginItemSettings({
-    openAtLogin: enabled,
-    path: process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath,
-  });
+  if (!app.isPackaged) return;
+  if (isStoreInstall()) {
+    void setStartupTask(enabled ? 'enable' : 'disable', app.getPath('userData')).then(({ state, detail }) => {
+      startupState = state;
+      appLog(`inicialização com o Windows (pacote): pedido ${enabled ? 'ligar' : 'desligar'} -> ${detail}`);
+    });
+    return;
+  }
+  const target = process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath;
+  try {
+    app.setLoginItemSettings({ openAtLogin: enabled, path: target });
+    startupState = enabled ? 'Enabled' : 'Disabled';
+    appLog(`inicialização com o Windows (registro): ${enabled ? `ligada em ${target}` : 'desligada'}`);
+  } catch (error) {
+    startupState = 'error';
+    appLog(`inicialização com o Windows (registro) falhou: ${error instanceof Error ? error.message : error}`);
+  }
 }
 
 /** Recria um Error com o que o renderer mandou, para reusar a limpeza do reporter. */

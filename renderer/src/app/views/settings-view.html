@@ -313,22 +313,21 @@
         (toggled)="prefs.set({ minimizeToTray: $event })"
       />
       <div class="divider"></div>
-      @if (store()) {
-        <!-- Versão da Store: o Windows liga e desliga a inicialização do pacote. -->
+      <app-switch
+        label="Iniciar com o Windows"
+        description="Abre o Rift Companion junto com o computador."
+        [checked]="prefs.preferences().startWithWindows"
+        (toggled)="toggleStartup($event)"
+      />
+      @if (store() && startupBlocked()) {
+        <!-- Desligado pelo usuário no Gerenciador de Tarefas: só o Windows religa. -->
         <div class="store-startup">
           <div>
-            <strong>Iniciar com o Windows</strong>
-            <p class="muted">Na versão da Microsoft Store, isso é ligado nas configurações de inicialização do Windows.</p>
+            <strong>O Windows bloqueou a inicialização</strong>
+            <p class="muted">Ela foi desligada no Gerenciador de Tarefas ou em Configurações. Ligue o Rift Companion lá.</p>
           </div>
           <button type="button" class="btn ghost small" (click)="openStartupSettings()">Abrir inicialização</button>
         </div>
-      } @else {
-        <app-switch
-          label="Iniciar com o Windows"
-          description="Abre o Rift Companion junto com o computador."
-          [checked]="prefs.preferences().startWithWindows"
-          (toggled)="prefs.set({ startWithWindows: $event })"
-        />
       }
       <div class="divider"></div>
       <app-switch

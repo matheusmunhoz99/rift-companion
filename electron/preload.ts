@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('app', {
   getPreferences: () => ipcRenderer.invoke('prefs:get'),
   setPreferences: (changes: unknown) => ipcRenderer.invoke('prefs:set', changes),
   openBuildsFolder: () => ipcRenderer.invoke('app:open-builds-folder'),
+  startupState: () => ipcRenderer.invoke('app:startup-state'),
   openStartupSettings: () => ipcRenderer.invoke('app:open-startup-settings'),
   openStoreReview: () => ipcRenderer.invoke('app:open-store-review'),
   launchLeague: () => ipcRenderer.invoke('app:launch-league'),

@@ -194,6 +194,23 @@ export class SettingsView {
   /** Instalado pela Microsoft Store (a Store atualiza; o Windows cuida da inicialização). */
   protected readonly store = computed(() => this.prefs.info()?.store === true);
 
+  /** Inicialização desligada pelo usuário ou por política no Windows (o app não consegue religar). */
+  protected readonly startupBlocked = signal(false);
+
+  protected async toggleStartup(enabled: boolean): Promise<void> {
+    await this.prefs.set({ startWithWindows: enabled });
+    if (!enabled || !window.app?.startupState) return this.startupBlocked.set(false);
+    // O processo principal liga a inicialização em segundo plano; confere o resultado.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const state = await window.app.startupState();
+      if (state !== 'unknown' && state !== 'Disabled') {
+        this.startupBlocked.set(state === 'DisabledByUser' || state === 'DisabledByPolicy');
+        return;
+      }
+    }
+  }
+
   protected openStartupSettings(): void {
     void window.app?.openStartupSettings?.();
   }
