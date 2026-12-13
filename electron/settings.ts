@@ -46,14 +46,6 @@ export interface Preferences {
   liveReadVoice: boolean;
   /** Na partida, Ctrl+Alt+1..6 marcam azul, vermelho e caranguejos (seus e do inimigo). */
   jungleHotkeys: boolean;
-  /** Radar visual do Jungler inimigo no minimapa (Nível 2, apenas em Summoner's Rift). */
-  jungleRadar: boolean;
-  /** A leitura da IA leva junto o recorte do minimapa (o que você vê na tela). */
-  screenVision: boolean;
-  /** Guarda recortes do minimapa durante a partida (para calibrar os timers automáticos da selva). */
-  visionSamples: boolean;
-  /** Marca os campos da selva sozinho, lendo os timers que o LoL desenha no minimapa. */
-  autoJungle: boolean;
   /** Envia só a mensagem de erro e a versão ao servidor quando algo quebra (sem nick nem dados pessoais). */
   sendErrorReports: boolean;
   /**
@@ -90,10 +82,6 @@ const DEFAULT_PREFERENCES: Preferences = {
   liveRead: true,
   liveReadVoice: true,
   jungleHotkeys: true,
-  jungleRadar: true,
-  screenVision: false,
-  visionSamples: false,
-  autoJungle: false,
   sendErrorReports: true,
   detailedDiagnostics: false,
   telegramReadyCheck: true,
@@ -125,10 +113,6 @@ const VALIDATORS: { [K in keyof Preferences]: (value: unknown) => value is Prefe
   liveRead: isBoolean,
   liveReadVoice: isBoolean,
   jungleHotkeys: isBoolean,
-  jungleRadar: isBoolean,
-  screenVision: isBoolean,
-  visionSamples: isBoolean,
-  autoJungle: isBoolean,
   sendErrorReports: isBoolean,
   detailedDiagnostics: isBoolean,
   telegramReadyCheck: isBoolean,
@@ -173,9 +157,6 @@ export class Settings {
       const value = this.data[key];
       if (VALIDATORS[key](value)) (preferences as Record<string, unknown>)[key] = value;
     }
-    // Desativa captura contínua de 1s em tela cheia para eliminar qualquer travamento no jogo.
-    preferences.autoJungle = false;
-    preferences.visionSamples = false;
     return preferences;
   }
 
@@ -214,13 +195,31 @@ export class Settings {
 
   private read(): StoredSettings {
     try {
-      const raw = JSON.parse(readFileSync(this.file, 'utf8')) as StoredSettings & {
-        riotApiKey?: string;
-      };
-      // Versões anteriores guardavam a chave da Riot aqui; ela agora fica só no servidor.
-      const { riotApiKey, ...cleaned } = raw;
-      if (riotApiKey) writeFileSync(this.file, JSON.stringify(cleaned, null, 2));
-      return cleaned;
+      const raw = JSON.parse(readFileSync(this.file, 'utf8')) as Record<string, unknown>;
+      // Remove configurações antigas de chave local, overlay e captura de tela para manter o settings.json limpo.
+      const legacyKeys = [
+        'riotApiKey',
+        'overlayEnabled',
+        'minimapOverlay',
+        'mainOverlay',
+        'augmentOverlay',
+        'overlayPosition',
+        'overlayOpacity',
+        'jungleRadar',
+        'screenVision',
+        'visionSamples',
+        'autoJungle',
+      ];
+      let removed = false;
+      const cleaned: Record<string, unknown> = { ...raw };
+      for (const key of legacyKeys) {
+        if (key in cleaned) {
+          delete cleaned[key];
+          removed = true;
+        }
+      }
+      if (removed) writeFileSync(this.file, JSON.stringify(cleaned, null, 2));
+      return cleaned as StoredSettings;
     } catch {
       return {};
     }

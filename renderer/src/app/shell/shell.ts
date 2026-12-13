@@ -209,7 +209,6 @@ export class Shell {
         if (phase === this.lastPhase) return;
         const previous = this.lastPhase;
         this.lastPhase = phase;
-        if (phase === 'InProgress') void this.prefs.refreshGameWindowMode();
         if (!this.prefs.preferences().autoNavigate || previous === null) return;
         if (phase === 'ChampSelect') this.nav.go('champ-select');
         if (phase === 'InProgress') this.nav.go('live');

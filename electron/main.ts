@@ -1,9 +1,6 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, screen, shell } from 'electron';
 import { APP_SHORTCUT, AppShortcut } from './app-shortcut';
 import { JUNGLE_HOTKEYS, JungleHotkeys } from './jungle-hotkeys';
-import { VisionController } from './vision/controller';
-import { JungleRadarController } from './vision/jungle-radar';
-import { setBorderless } from './lcu/window-mode';
 import { ipcMain, mobileOverride } from './mobile/rpc';
 import { AndroidLink } from './mobile/link';
 import { appLog, onAppLog, startAppLog } from './app-log';
@@ -16,10 +13,9 @@ import { AutoRunes } from './lcu/auto-runes';
 import { registerChampSelectHandlers } from './lcu/champ-select-ipc';
 import { LcuConnector } from './lcu/connector';
 import { registerLobbyHandlers } from './lcu/lobby-ipc';
-import { readGameWindowMode } from './overlay/game-settings';
 import { createTimingsSource } from './overlay/timings-source';
 import { ObjectiveAnnouncer, clearBuddyChat } from './overlay/objective-announcer';
-import { RIFT_API_URL, apiPost, registerRiotHandlers } from './riot/ipc';
+import { RIFT_API_URL, registerRiotHandlers } from './riot/ipc';
 import { TelegramNotifications } from './notify/telegram';
 import { ErrorReporter } from './report';
 import { MatchWindow } from './match-window';
@@ -63,37 +59,6 @@ let invisibleMode: InvisibleModeProxy | null = null;
 let androidLink: AndroidLink | null = null;
 let appShortcut: AppShortcut | null = null;
 let jungleHotkeys: JungleHotkeys | null = null;
-let jungleRadar: JungleRadarController | null = null;
-let visionSync: () => void = () => undefined;
-/** Campos da selva marcados (atalhos e leitura automática). */
-let campTimers: Array<{ key: string; name: string; backAt: number }> = [];
-
-const CAMP_NAMES: Record<string, string> = {
-  'ally:blue': 'Azul',
-  'ally:gromp': 'Grompe',
-  'ally:wolves': 'Lobos',
-  'ally:raptors': 'Acuâminas',
-  'ally:red': 'Vermelho',
-  'ally:krugs': 'Krugues',
-  'enemy:blue': 'Azul inim.',
-  'enemy:gromp': 'Grompe inim.',
-  'enemy:wolves': 'Lobos inim.',
-  'enemy:raptors': 'Acuâminas inim.',
-  'enemy:red': 'Vermelho inim.',
-  'enemy:krugs': 'Krugues inim.',
-  'river:scuttle-top': 'Caranguejo topo',
-  'river:scuttle-bot': 'Caranguejo bot',
-};
-
-function upsertCampTimer(key: string, backAt: number): void {
-  const name = CAMP_NAMES[key] ?? key;
-  const idx = campTimers.findIndex((c) => c.key === key);
-  if (idx >= 0) {
-    campTimers[idx] = { key, name, backAt };
-  } else {
-    campTimers = [...campTimers, { key, name, backAt }].slice(0, 20);
-  }
-}
 let quitting = false;
 /** O modo partida está mexendo na janela (não grava esse tamanho como o lugar escolhido). */
 let matchManaging: () => boolean = () => false;
@@ -388,8 +353,6 @@ void acquireInstance().then((acquired) => {
       if ('showAsRiftUser' in changes) announceRiftUser();
       appShortcut?.apply(preferences.appShortcut && !capturing);
       jungleHotkeys?.sync();
-      jungleRadar?.sync();
-      visionSync();
       applyStartWithWindows(preferences.startWithWindows);
       appTray?.refresh();
       mainWindow?.webContents.send('prefs:changed', preferences);
@@ -674,18 +637,6 @@ void acquireInstance().then((acquired) => {
       () => prefs.getPreferences().autoRunes,
       (result) => mainWindow?.webContents.send('auto-runes:applied', result),
     );
-    connector.on('state', () => {
-      const phase = connector.getState().gameflowPhase;
-      if (phase !== 'InProgress' && phase !== 'Reconnect' && campTimers.length > 0) {
-        campTimers = [];
-      }
-    });
-
-    ipcMain.handle('app:set-borderless', async () => {
-      const result = await setBorderless(connector.getCredentials(), connector.getState().gameflowPhase);
-      appLog(`modo de janela do jogo: ${result}`);
-      return result;
-    });
     // Avisos de objetivos no chat do LoL (contato Rift Companion, precisa do modo invisível) e em voz alta.
     if (!capturing) new ObjectiveAnnouncer(
       connector,
@@ -701,48 +652,6 @@ void acquireInstance().then((acquired) => {
     // Ctrl+Shift+R: mostra e esconde o app de qualquer lugar (também por cima do jogo).
     appShortcut = new AppShortcut(toggleFromShortcut);
     appShortcut.apply(prefs.getPreferences().appShortcut && !capturing);
-    // Visão da tela: o minimapa vai junto na leitura da IA; o gravador guarda amostras para calibrar.
-    const visionTimings = createTimingsSource(connector, app.isPackaged);
-    const vision = new VisionController(
-      connector,
-      path.join(app.getPath('userData'), 'vision-samples'),
-      () => prefs.getPreferences(),
-      // A IA do servidor lê o número de cada recorte ("1:57"); falha -> null (tenta no próximo quadro).
-      (crops) => apiPost<{ results: Array<{ id: string; text: string | null }> }>('/v1/camp-ocr', { crops }).then((r) => r.results).catch(() => null),
-      (key, backAt, exact) => {
-        upsertCampTimer(key, backAt);
-        mainWindow?.webContents.send('jungle:auto', { key, backAt, exact });
-      },
-      () => visionTimings(),
-    );
-    ipcMain.handle('vision:minimap', async () => {
-      const capture = await vision.minimap();
-      return capture ? { jpeg: capture.jpeg.toString('base64'), black: capture.black } : null;
-    });
-    ipcMain.handle('vision:status', () => vision.getStatus());
-    ipcMain.handle('vision:open-samples', async () => {
-      const folder = vision.folder();
-      await import('node:fs/promises').then((fs) => fs.mkdir(folder, { recursive: true }));
-      await shell.openPath(folder);
-    });
-    visionSync = () => vision.sync();
-    // Radar visual do Jungler inimigo no minimapa (Nível 2, apenas em Summoner's Rift).
-    if (!capturing) {
-      jungleRadar = new JungleRadarController(
-        connector,
-        () => prefs.getPreferences().jungleRadar,
-        (state) => mainWindow?.webContents.send('radar:update', state),
-        {
-          chat: invisible,
-          chatEnabled: () => prefs.getPreferences().chatObjectiveAlerts,
-          clearChat: () => clearBuddyChat(connector.getCredentials()),
-          speak: (text) => mainWindow?.webContents.send('voice:say', text),
-          voiceEnabled: () => prefs.getPreferences().voiceAlerts,
-        },
-      );
-      jungleRadar.sync();
-    }
-    ipcMain.handle('radar:get', () => jungleRadar?.getState() ?? null);
     // Ctrl+Alt+1..6 na partida: marca azul, vermelho e caranguejos sem sair do jogo.
     if (!capturing) jungleHotkeys = new JungleHotkeys(
       connector,
@@ -823,9 +732,6 @@ void acquireInstance().then((acquired) => {
       });
     }
 
-    ipcMain.handle('app:game-window-mode', () =>
-      readGameWindowMode(connector.getCredentials()?.installDirectory ?? null),
-    );
     ipcMain.handle('app:info', () => ({
       version: app.getVersion(),
       appShortcut: APP_SHORTCUT.replace('CommandOrControl', 'Ctrl'),
@@ -909,7 +815,6 @@ void acquireInstance().then((acquired) => {
     activeMatchWindow?.dispose();
     appShortcut?.dispose();
     jungleHotkeys?.dispose();
-    jungleRadar?.dispose();
     invisibleMode?.dispose();
   });
 

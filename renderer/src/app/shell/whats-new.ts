@@ -2,14 +2,14 @@ import { Component, signal } from '@angular/core';
 import { Icon } from '../ui/icon';
 
 /** Versão cujas novidades esta tela apresenta; trocar quando houver outra grande. */
-const RELEASE = '1.27.1';
+const RELEASE = '1.27.4';
 const SEEN_KEY = 'rift.whatsNewSeen';
 
 const HIGHLIGHTS = [
   {
-    icon: 'eye',
-    title: 'Radar Visual do Jungler Inimigo pelo Minimapa',
-    text: 'Em Summoner’s Rift e no Modo de treino (Sem Bordas ou Janela), o app identifica automaticamente onde o Jungler inimigo apareceu no minimapa, mostra o rastro recente, avisa no chat do LoL e em voz alta (quando ativos) e funciona tanto no PC quanto no celular Android.',
+    icon: 'progress',
+    title: 'Mais leve dentro do jogo (sem overlay nem captura de tela)',
+    text: 'Removemos toda captura de tela e leitura do minimapa para eliminar qualquer queda de FPS ou travamento no LoL. Os avisos de Dragão, Barão, Arauto e Larvas no chat do LoL, painel ao vivo, modo invisível e todas as outras funções continuam normais.',
   },
   {
     icon: 'chat',

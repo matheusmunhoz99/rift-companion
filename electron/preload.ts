@@ -42,7 +42,6 @@ contextBridge.exposeInMainWorld('app', {
     subscribe('prefs:changed', callback),
   onAutoRunesApplied: (callback: (result: unknown) => void) =>
     subscribe('auto-runes:applied', callback),
-  gameWindowMode: () => ipcRenderer.invoke('app:game-window-mode'),
   setMatchWindow: (mode: boolean | 'fullscreen') => ipcRenderer.invoke('app:match-window', mode),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
@@ -51,13 +50,6 @@ contextBridge.exposeInMainWorld('app', {
   onFullscreenChanged: (callback: (fullscreen: unknown) => void) => subscribe('window:fullscreen', callback),
   onSpeak: (callback: (text: unknown) => void) => subscribe('voice:say', callback),
   onJungleMark: (callback: (camp: unknown) => void) => subscribe('jungle:mark', callback),
-  onJungleAuto: (callback: (camp: unknown) => void) => subscribe('jungle:auto', callback),
-  getJungleRadar: () => ipcRenderer.invoke('radar:get'),
-  onJungleRadar: (callback: (state: unknown) => void) => subscribe('radar:update', callback),
-  visionMinimap: () => ipcRenderer.invoke('vision:minimap'),
-  setBorderless: () => ipcRenderer.invoke('app:set-borderless'),
-  visionStatus: () => ipcRenderer.invoke('vision:status'),
-  openVisionSamples: () => ipcRenderer.invoke('vision:open-samples'),
   captureImage: (rect: unknown, action: unknown, fileName: unknown) => ipcRenderer.invoke('app:capture-image', rect, action, fileName),
 });
 

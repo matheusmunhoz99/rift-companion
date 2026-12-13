@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { DataDragonService } from '../data-dragon/data-dragon.service';
-import type { AppInfo, GameWindowMode, Preferences, UpdateStatus } from './app.types';
+import type { AppInfo, Preferences, UpdateStatus } from './app.types';
 import { ToastService, errorText } from './toast.service';
 
 @Injectable({ providedIn: 'root' })
@@ -30,10 +30,6 @@ export class PreferencesService {
     liveRead: true,
     liveReadVoice: true,
     jungleHotkeys: true,
-    jungleRadar: true,
-    screenVision: false,
-    visionSamples: false,
-    autoJungle: false,
     sendErrorReports: true,
     detailedDiagnostics: false,
     telegramReadyCheck: true,
@@ -43,7 +39,6 @@ export class PreferencesService {
   });
   readonly info = signal<AppInfo | null>(null);
   readonly lastAutoAccept = signal<string | null>(null);
-  readonly gameWindowMode = signal<GameWindowMode>('unknown');
   readonly update = signal<UpdateStatus>({ state: 'idle' });
   /** LoL aberto sem o modo invisível: a janela mostra uma faixa discreta (nunca um pop-up). */
   readonly invisibleMissing = signal(false);
@@ -56,7 +51,6 @@ export class PreferencesService {
     bridge.onInvisibleMissing?.((missing) => this.invisibleMissing.set(missing === true));
     void bridge.getPreferences().then((preferences) => this.preferences.set(preferences));
     void bridge.info().then((info) => this.info.set(info));
-    void this.refreshGameWindowMode();
 
     bridge.onPreferencesChanged((preferences) => this.preferences.set(preferences));
     void bridge.updateStatus().then((status) => this.update.set(status));
@@ -114,10 +108,5 @@ export class PreferencesService {
     } catch (error) {
       this.toast.show(errorText(error), 'error');
     }
-  }
-
-  async refreshGameWindowMode(): Promise<void> {
-    const mode = await window.app?.gameWindowMode().catch(() => 'unknown' as const);
-    if (mode) this.gameWindowMode.set(mode);
   }
 }

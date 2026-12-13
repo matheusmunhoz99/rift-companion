@@ -1,5 +1,4 @@
 // Espelha electron/settings.ts e electron/main.ts.
-export type GameWindowMode = 'fullscreen' | 'windowed' | 'borderless' | 'unknown';
 export type InvisibleStatus = 'online' | 'offline' | 'mobile';
 export type InvisibleStartupStatus = InvisibleStatus | 'last';
 export type RankedQueue = 'solo' | 'flex';
@@ -49,23 +48,6 @@ export interface FriendsRanking {
   refreshing?: boolean;
 }
 
-export interface RadarPoint {
-  u: number;
-  v: number;
-  gameTime: number;
-  zone: string;
-  confidence: number;
-}
-
-export interface JungleRadarState {
-  active: boolean;
-  black: boolean;
-  championKey: string | null;
-  championName: string | null;
-  lastSeen: RadarPoint | null;
-  trail: RadarPoint[];
-}
-
 /** Espelha electron/lcu/rank-tracker.ts. */
 export interface RankEntry {
   at: number;
@@ -101,10 +83,6 @@ export interface Preferences {
   liveRead: boolean;
   liveReadVoice: boolean;
   jungleHotkeys: boolean;
-  jungleRadar: boolean;
-  screenVision: boolean;
-  visionSamples: boolean;
-  autoJungle: boolean;
   sendErrorReports: boolean;
   detailedDiagnostics: boolean;
   telegramReadyCheck: boolean;
@@ -178,7 +156,6 @@ export interface AppBridge {
   onAutoAccepted(callback: (timestamp: number) => void): () => void;
   onPreferencesChanged(callback: (preferences: Preferences) => void): () => void;
   onAutoRunesApplied(callback: (result: { championId: number; pageName: string }) => void): () => void;
-  gameWindowMode(): Promise<GameWindowMode>;
   /** Modo partida: aumenta a janela (true) ou volta ao tamanho de antes (false). App antigo não tem. */
   /** true = janela aumentada; 'fullscreen' = tela cheia (carregamento e jogo); false = tamanho de antes. */
   setMatchWindow?(mode: boolean | 'fullscreen'): Promise<void>;
@@ -193,17 +170,6 @@ export interface AppBridge {
   onSpeak?(callback: (text: string) => void): () => void;
   /** Atalho da selva apertado no jogo ("ally:red"). Só no PC. */
   onJungleMark?(callback: (camp: string) => void): () => void;
-  /** Campo da selva que o app viu morrer pela tela (timer lido do minimapa). Só no PC. */
-  onJungleAuto?(callback: (camp: { key: string; backAt: number; exact: boolean }) => void): () => void;
-  /** Estado atual do Radar do Jungler inimigo (Nível 2). Funciona no PC e no Android pareado. */
-  getJungleRadar?(): Promise<JungleRadarState | null>;
-  onJungleRadar?(callback: (state: JungleRadarState) => void): () => void;
-  /** Recorte do minimapa agora (JPEG em base64); null fora da partida. Só no PC. */
-  visionMinimap?(): Promise<{ jpeg: string; black: boolean } | null>;
-  /** Troca o jogo para Sem bordas pela API do cliente (vale na próxima partida). Só no PC. */
-  setBorderless?(): Promise<'changed' | 'already' | 'in-game' | 'no-client'>;
-  visionStatus?(): Promise<{ black: boolean | null; samples: number; folder: string }>;
-  openVisionSamples?(): Promise<void>;
   /** Copia (ou salva) como imagem um pedaço da janela. false = cancelado. Só no PC. */
   captureImage?(rect: CaptureRect, action: 'copy' | 'save', fileName: string): Promise<boolean>;
 }
