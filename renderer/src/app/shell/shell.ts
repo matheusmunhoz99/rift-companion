@@ -213,7 +213,7 @@ export class Shell {
         if (phase === 'ChampSelect') this.nav.go('champ-select');
         if (phase === 'InProgress') this.nav.go('live');
         // Fim de partida: o pódio e os gráficos ficam na mesma tela.
-        if (phase === 'EndOfGame') this.nav.go('live');
+        if (phase === 'PreEndOfGame' || phase === 'EndOfGame') this.nav.go('live');
       });
     });
   }

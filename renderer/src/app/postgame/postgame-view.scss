@@ -1398,9 +1398,32 @@ h3 {
 .line-chart {
   margin: 0;
 
+  .line-chart-box {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    align-items: stretch;
+  }
+
+  .y-axis {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 6px 0 22px;
+    color: var(--faint);
+    font-size: 11px;
+    text-align: right;
+  }
+
+  .plot-area {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
   svg {
     width: 100%;
-    height: 200px;
+    height: 180px;
     display: block;
     overflow: visible;
   }
@@ -1411,17 +1434,16 @@ h3 {
   }
   .grid {
     stroke: var(--border);
-    stroke-width: 0.5;
-    opacity: 0.5;
+    stroke-width: 1;
+    opacity: 0.45;
   }
-  .tick {
-    fill: var(--faint);
-    font-size: 8px;
+  .area-me {
+    fill: url(#pg-me-area);
   }
   .line-me {
     fill: none;
     stroke: var(--accent);
-    stroke-width: 2.4;
+    stroke-width: 2.5;
     stroke-linejoin: round;
     stroke-linecap: round;
   }
@@ -1433,6 +1455,27 @@ h3 {
     stroke-linecap: round;
     opacity: 0.85;
     stroke-dasharray: 5 4;
+  }
+
+  .x-axis {
+    position: relative;
+    height: 16px;
+    color: var(--faint);
+    font-size: 11px;
+  }
+
+  .x-tick {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    white-space: nowrap;
+
+    &.first {
+      transform: none;
+    }
+    &.last {
+      transform: translateX(-100%);
+    }
   }
 }
 
@@ -1495,6 +1538,18 @@ h3 {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
+}
+
+.charts-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--well);
 }
 
 /* Dano por tipo */
@@ -1597,12 +1652,14 @@ h3 {
 
     b {
       position: absolute;
+      z-index: 1;
       top: 0;
       line-height: 22px;
       padding: 0 8px;
       font-size: 12px;
       font-variant-numeric: tabular-nums;
       color: var(--text);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
     }
 
     &.me {

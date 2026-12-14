@@ -25,4 +25,6 @@ test('controle Android permite só ações do cliente e bloqueia comandos fora d
   assert.throws(() => rpc.invokeMobile('prefs:set', [{ startWithWindows: true }], null, null), /no PC/);
   rpc.ipcMain.handle('stats:meta', () => ({ matches: 20 }));
   assert.equal((await rpc.invokeMobile('stats:meta', [], 'Lobby', 'InProgress')).matches, 20);
+  rpc.ipcMain.handle('riot:get-match-timeline', (_e, platformId, matchId) => ({ platformId, matchId }));
+  assert.equal((await rpc.invokeMobile('riot:get-match-timeline', ['BR1', 'BR1_1'], 'None', 'None')).matchId, 'BR1_1');
 });

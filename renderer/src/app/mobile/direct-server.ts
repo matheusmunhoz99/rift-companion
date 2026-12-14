@@ -50,6 +50,8 @@ export const DIRECT_CHANNELS: Record<string, Handler> = {
     get(`/v1/players/${enc(platformId)}/${enc(gameName.trim())}/${enc(tagLine.trim().replace(/^#/, ''))}`, `Jogador ${gameName}#${tagLine} não encontrado.`),
   'riot:get-matches': (_account, puuid: string, platformId: string, start: number, count: number) =>
     get(`/v1/matches/${enc(platformId)}/${enc(puuid)}${query({ start, count })}`),
+  'riot:get-match-timeline': (_account, platformId: string, matchId: string) =>
+    get(`/v1/matches/${enc(platformId)}/${enc(matchId)}/timeline`).catch(() => null),
   'stats:meta': () => get('/v1/stats/meta'),
   'stats:tierlist': (_account, position: string | null) => get(`/v1/stats/tierlist${query({ position })}`),
   'stats:champion': (_account, championId: number, position: string | null, opponentId?: number | null, damage?: string | null) =>

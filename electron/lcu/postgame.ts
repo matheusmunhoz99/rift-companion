@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { LcuConnector, LcuState } from './connector';
+import type { LcuCredentials } from './credentials';
 import { lcuRequest } from './http';
 
 /**
@@ -209,9 +210,79 @@ export function rankPlayers(
   return scored;
 }
 
-const END_PHASES = new Set(['PreEndOfGame', 'EndOfGame']);
+const END_PHASES = new Set(['WaitingForStats', 'PreEndOfGame', 'EndOfGame']);
+const ACTIVE_PHASES = new Set(['InProgress', 'Reconnect']);
 const RETRY_MS = 3_000;
 const MAX_ATTEMPTS = 10;
+const RECENT_HISTORY_MS = 3 * 60 * 60_000;
+
+/**
+ * Converte uma partida do histórico local do LCU (`/lol-match-history/v1/games/{gameId}`)
+ * no mesmo `PostGame` do fim de jogo, usado como fallback quando o cliente pula o `eog-stats-block`.
+ */
+export function parseLcuMatchToPostGame(raw: unknown, localPuuid: string, now = Date.now()): PostGame | null {
+  const root = obj(raw);
+  const identities = new Map<number, Raw>();
+  for (const entry of Array.isArray(root.participantIdentities) ? root.participantIdentities.map(obj) : []) {
+    const pid = num(entry.participantId);
+    if (pid > 0) identities.set(pid, obj(entry.player));
+  }
+
+  const players: Array<Omit<PostGamePlayer, 'killShare' | 'damageShare' | 'score' | 'rank'>> = [];
+  for (const entry of Array.isArray(root.participants) ? root.participants.map(obj) : []) {
+    const player = identities.get(num(entry.participantId)) ?? {};
+    const stats = obj(entry.stats);
+    const s = (key: string) => num(stats[key]);
+    const puuid = str(player.puuid);
+    const gameName = str(player.gameName) || str(player.riotIdGameName) || str(player.summonerName);
+    const tag = str(player.tagLine) || str(player.riotIdTagLine);
+    players.push({
+      puuid,
+      riotId: tag ? `${gameName}#${tag}` : gameName,
+      championId: num(entry.championId),
+      teamId: num(entry.teamId),
+      win: stats.win === true,
+      isMe: !!localPuuid && puuid === localPuuid,
+      level: s('champLevel'),
+      kills: s('kills'),
+      deaths: s('deaths'),
+      assists: s('assists'),
+      damageToChampions: s('totalDamageDealtToChampions'),
+      physicalToChampions: s('physicalDamageDealtToChampions'),
+      magicToChampions: s('magicDamageDealtToChampions'),
+      trueToChampions: s('trueDamageDealtToChampions'),
+      damageTaken: s('totalDamageTaken'),
+      damageMitigated: s('damageSelfMitigated'),
+      healing: s('totalHeal'),
+      gold: s('goldEarned'),
+      cs: s('totalMinionsKilled') + s('neutralMinionsKilled'),
+      vision: s('visionScore'),
+      wardsPlaced: s('wardsPlaced'),
+      wardsKilled: s('wardsKilled'),
+      largestMultiKill: s('largestMultiKill'),
+      structureDamage: s('damageDealtToBuildings') || s('damageDealtToTurrets'),
+      items: [0, 1, 2, 3, 4, 5, 6].map((slot) => s(`item${slot}`)).filter((id) => id > 0),
+      spellIds: [num(entry.spell1Id), num(entry.spell2Id)].filter((id) => id > 0),
+    });
+  }
+  if (players.length < 2 || players.every((p) => p.damageToChampions === 0 && p.gold === 0))
+    return null;
+
+  const me = players.find((p) => p.isMe) ?? null;
+  const creation = num(root.gameCreation);
+  const duration = num(root.gameDuration);
+  const endedAt = creation && duration ? creation + duration * 1000 : now;
+  return {
+    gameId: num(root.gameId),
+    queueId: num(root.queueId) || null,
+    queueType: str(root.gameType),
+    gameMode: str(root.gameMode),
+    durationSeconds: duration,
+    endedAt,
+    myTeamWon: me ? me.win : null,
+    players: rankPlayers(players),
+  };
+}
 
 /**
  * Busca o placar quando a partida acaba e guarda a última em disco (a tela
@@ -221,6 +292,8 @@ export class PostGameService extends EventEmitter<{ ready: [PostGame] }> {
   private last: PostGame | null = null;
   private fetching = false;
   private handledGame = 0;
+  private wasInGame = false;
+  private syncedOnConnect = false;
   private readonly file: string;
 
   constructor(
@@ -238,6 +311,7 @@ export class PostGameService extends EventEmitter<{ ready: [PostGame] }> {
     if (this.last) return this.last;
     try {
       this.last = JSON.parse(await readFile(this.file, 'utf8')) as PostGame;
+      if (this.last?.gameId && !this.handledGame) this.handledGame = this.last.gameId;
     } catch {
       this.last = null;
     }
@@ -245,14 +319,74 @@ export class PostGameService extends EventEmitter<{ ready: [PostGame] }> {
   }
 
   private onState(state: LcuState): void {
-    if (!END_PHASES.has(state.gameflowPhase ?? '') || this.fetching) return;
-    void this.fetch();
+    if (state.status !== 'connected') {
+      this.syncedOnConnect = false;
+      return;
+    }
+    const phase = state.gameflowPhase ?? '';
+    if (ACTIVE_PHASES.has(phase)) {
+      this.wasInGame = true;
+      return;
+    }
+    if (END_PHASES.has(phase)) {
+      this.wasInGame = false;
+      if (!this.fetching) void this.fetch(true);
+      return;
+    }
+    if (this.wasInGame) {
+      this.wasInGame = false;
+      if (!this.fetching) void this.fetch(true);
+      return;
+    }
+    if (!this.syncedOnConnect && !this.demoFile && state.summoner?.puuid && !this.fetching) {
+      this.syncedOnConnect = true;
+      void this.syncLatestFromHistory();
+    }
   }
 
-  /** O placar pode demorar alguns segundos depois do fim; tenta de novo até vir. */
-  private async fetch(): Promise<void> {
+  private async saveAndEmit(game: PostGame, raw: unknown): Promise<void> {
+    this.handledGame = game.gameId;
+    this.last = game;
+    await mkdir(path.dirname(this.file), { recursive: true });
+    await writeFile(this.file, JSON.stringify(game));
+    // O formato do cliente muda às vezes: guardar o original ajuda a ajustar o leitor.
+    await writeFile(path.join(path.dirname(this.file), 'last-raw.json'), JSON.stringify(raw));
+    this.emit('ready', game);
+  }
+
+  private async fetchFromHistory(
+    credentials: LcuCredentials,
+    onlyRecent: boolean,
+  ): Promise<{ game: PostGame; raw: unknown } | null> {
+    const list = await lcuRequest<{ games?: { games?: Array<{ gameId?: number; gameCreation?: number; gameDuration?: number }> } }>(
+      credentials,
+      'GET',
+      '/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=5',
+    ).catch(() => null);
+    const games = (list?.games?.games ?? [])
+      .filter((g) => num(g.gameId) > 0)
+      .sort((a, b) => (num(b.gameCreation) + num(b.gameDuration) * 1000) - (num(a.gameCreation) + num(a.gameDuration) * 1000));
+    const latest = games[0];
+    if (!latest) return null;
+    const gameId = num(latest.gameId);
+    if (!gameId || gameId === this.handledGame) return null;
+    const endMs = num(latest.gameCreation) + num(latest.gameDuration) * 1000;
+    if (onlyRecent) {
+      if (Date.now() - endMs >= RECENT_HISTORY_MS) return null;
+    } else if (endMs <= (this.last?.endedAt ?? 0)) {
+      return null;
+    }
+    const raw = await lcuRequest<unknown>(credentials, 'GET', `/lol-match-history/v1/games/${gameId}`).catch(() => null);
+    if (!raw) return null;
+    const game = parseLcuMatchToPostGame(raw, this.connector.getState().summoner?.puuid ?? '');
+    return game ? { game, raw } : null;
+  }
+
+  /** O placar pode demorar alguns segundos depois do fim; tenta de novo até vir (ou cai no histórico local). */
+  private async fetch(allowHistoryFallback = true): Promise<void> {
     this.fetching = true;
     try {
+      if (!this.handledGame) await this.get();
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const credentials = this.connector.getCredentials();
         if (!credentials) return;
@@ -263,18 +397,32 @@ export class PostGameService extends EventEmitter<{ ready: [PostGame] }> {
         ).catch(() => null);
         const game = raw ? parsePostGame(raw) : null;
         if (game && game.gameId !== this.handledGame) {
-          this.handledGame = game.gameId;
-          this.last = game;
-          await mkdir(path.dirname(this.file), { recursive: true });
-          await writeFile(this.file, JSON.stringify(game));
-          // O formato do cliente muda às vezes: guardar o original ajuda a ajustar o leitor.
-          await writeFile(path.join(path.dirname(this.file), 'last-raw.json'), JSON.stringify(raw));
-          this.emit('ready', game);
+          await this.saveAndEmit(game, raw);
           return;
         }
-        if (game) return;
+        const phase = this.connector.getState().gameflowPhase ?? '';
+        if (allowHistoryFallback && (!END_PHASES.has(phase) || attempt >= 2)) {
+          const hist = await this.fetchFromHistory(credentials, true);
+          if (hist) {
+            await this.saveAndEmit(hist.game, hist.raw);
+            return;
+          }
+        }
         await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
       }
+    } finally {
+      this.fetching = false;
+    }
+  }
+
+  private async syncLatestFromHistory(): Promise<void> {
+    this.fetching = true;
+    try {
+      if (!this.handledGame) await this.get();
+      const credentials = this.connector.getCredentials();
+      if (!credentials) return;
+      const hist = await this.fetchFromHistory(credentials, false);
+      if (hist) await this.saveAndEmit(hist.game, hist.raw);
     } finally {
       this.fetching = false;
     }

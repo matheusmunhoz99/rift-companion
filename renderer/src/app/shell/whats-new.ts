@@ -2,10 +2,15 @@ import { Component, signal } from '@angular/core';
 import { Icon } from '../ui/icon';
 
 /** Versão cujas novidades esta tela apresenta; trocar quando houver outra grande. */
-const RELEASE = '1.27.4';
+const RELEASE = '1.27.5';
 const SEEN_KEY = 'rift.whatsNewSeen';
 
 const HIGHLIGHTS = [
+  {
+    icon: 'progress',
+    title: 'Pós-jogo mais confiável, gráficos nítidos e comparação real',
+    text: 'O app agora captura o pós-jogo mesmo quando o cliente pula a tela final (usando o histórico local), identifica corretamente o campeão adversário nos gráficos e traz comparação direta formatada, eixo X sem distorção e botão para tentar novamente se a Riot ainda estiver processando a partida.',
+  },
   {
     icon: 'progress',
     title: 'Mais leve dentro do jogo (sem overlay nem captura de tela)',
